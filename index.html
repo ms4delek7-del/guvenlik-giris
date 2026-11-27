@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Poşkıran Konfeksiyon - Güvenlikçi Devriye Giriş Terminali</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3efe6;
+            color: #2c251d;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        @keyframes flashRedScreen {
+            0%, 100% { background-color: rgba(220, 38, 38, 0.90); }
+            50% { background-color: rgba(127, 29, 29, 0.35); }
+        }
+
+        .red-flash-active {
+            animation: flashRedScreen 0.42s infinite ease-in-out;
+        }
+
+        .touch-target {
+            min-height: 48px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 3 SANİYELİK KIRMIZI FLAŞ UYARI KATMANI -->
+    <div id="red-flash-overlay" class="fixed inset-0 z-50 pointer-events-none hidden flex items-center justify-center p-6">
+        <div class="bg-black/85 backdrop-blur-md border-2 border-red-400 text-white px-7 py-6 rounded-3xl shadow-2xl text-center max-w-md w-full">
+            <div class="w-16 h-16 rounded-full bg-red-600/30 border border-red-400 flex items-center justify-center mx-auto mb-3 animate-pulse">
+                <i data-lucide="shield-alert" class="w-9 h-9 text-red-300"></i>
+            </div>
+            <p class="text-xs uppercase tracking-widest text-red-300 font-bold mb-1">DEVRİYE KAYDI İŞLENİYOR</p>
+            <h2 id="flash-guard-name" class="text-xl sm:text-2xl font-extrabold tracking-tight mb-1">GÜVENLİKÇİ</h2>
+            <p id="flash-slot-label" class="text-sm text-stone-200 font-medium">Saat: --:--</p>
+        </div>
+    </div>
+
+    <!-- BİLDİRİM TOAST -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none transition-all duration-300 opacity-0 -translate-y-4">
+        <div id="toast-box" class="rounded-2xl px-4 py-3.5 shadow-xl border flex items-center gap-3 bg-emerald-950/95 border-emerald-500/40 text-white">
+            <i id="toast-icon" data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+            <p id="toast-message" class="text-xs sm:text-sm font-bold tracking-wide">TEŞEKKÜRLER KAYIT YAPILDI.</p>
+        </div>
+    </div>
+
+    <!-- ÜST BİLGİ ÇUBUĞU -->
+    <header class="bg-[#231d16] text-[#f5f0e6] border-b border-[#3a3025] sticky top-0 z-30 shadow-md">
+        <div class="max-w-4xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-700 flex items-center justify-center shadow-inner shrink-0">
+                    <i data-lucide="shield-check" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30">
+                            UYGULAMA 1 • DEVRİYE GİRİŞ TERMİNALİ
+                        </span>
+                    </div>
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white mt-0.5">
+                        POŞKIRAN KONFEKSİYON
+                    </h1>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 ml-auto sm:ml-0">
+                <!-- Canlı Bağlantı Durumu -->
+                <div id="sync-status-pill" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold">
+                    <span id="sync-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="sync-text" class="text-stone-200">Buluta Bağlanıyor...</span>
+                </div>
+
+                <!-- Canlı Saat -->
+                <div class="px-3 py-1.5 rounded-xl bg-black/30 border border-white/10 text-right">
+                    <div id="live-clock" class="text-sm sm:text-base font-extrabold text-orange-400 tabular-nums leading-tight">--:--:--</div>
+                    <div id="live-date" class="text-[10px] text-stone-400 font-medium">--.--.----</div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ANA İÇERİK -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-6 flex flex-col gap-5">
+
+        <!-- BİLGİ VE BAĞLANTI KARTI -->
+        <section class="bg-white/90 border border-[#e3dac9] rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                        <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                        Canlı Merkez Senkronizasyonu Aktif
+                    </span>
+                    <span id="active-slot-badge" class="text-xs font-bold text-orange-800 bg-orange-100 border border-orange-200 px-2.5 py-1 rounded-full">
+                        Aktif Saat Dilimi: --:--
+                    </span>
+                </div>
+                <p class="text-xs sm:text-sm text-[#5c5245] leading-relaxed pt-1">
+                    Güvenlik görevlisi kendi adına dokunduğunda devriye saati kaydedilir ve <strong>Gece Devriyesi Özet ve Takip Paneli</strong> uygulamasına anında aktarılır.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="ozet_takip.html" target="_blank" class="touch-target px-4 py-2.5 rounded-2xl bg-[#231d16] hover:bg-[#382f24] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors flex items-center gap-2">
+                    <i data-lucide="external-link" class="w-4 h-4 text-orange-400"></i>
+                    <span>Özet & Takip Uygulamasını Aç</span>
+                </a>
+            </div>
+        </section>
+
+        <!-- GÜVENLİKÇİ DEVRİYE GİRİŞ BUTONLARI -->
+        <section class="bg-white border border-[#e3dac9] rounded-3xl p-5 sm:p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-[#231d16]">Güvenlik Görevlisi Devriye Kaydı</h2>
+                    <p class="text-xs text-[#6d6254]">Kayıt yapmak için isminizin bulunduğu kutuya dokunun.</p>
+                </div>
+                <button type="button" onclick="toggleSoundSetting()" id="sound-toggle-btn" class="touch-target px-3 py-2 rounded-xl bg-[#f7f3eb] hover:bg-[#ede5d5] border border-[#e0d6c3] text-xs font-bold text-[#2c251d] flex items-center gap-1.5 cursor-pointer">
+                    <i id="sound-icon" data-lucide="volume-2" class="w-4 h-4 text-orange-600"></i>
+                    <span id="sound-label">Ses Açık</span>
+                </button>
+            </div>
+
+            <div id="guards-action-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <!-- Dinamik olarak doldurulur -->
+            </div>
+        </section>
+
+        <!-- SON YAPILAN KAYIT BİLGİSİ -->
+        <section class="bg-[#fbf9f5] border border-[#e6dec8] rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5c5245]">
+            <div class="flex items-center gap-2">
+                <i data-lucide="info" class="w-4 h-4 text-orange-600 shrink-0"></i>
+                <span>Bu terminal yalnızca devriye girişi içindir. Detaylı çizelge, PDF arşiv ve merkez takibi <strong>Gece Devriyesi Özet ve Takip Paneli</strong> üzerinden tüm cihazlardan görüntülenir.</span>
+            </div>
+            <span id="last-recorded-info" class="font-bold text-[#231d16] shrink-0">Son Kayıt: Henüz yok</span>
+        </section>
+    </main>
+
+    <!-- FIREBASE REALTIME CLOUD SYNC & UYGULAMA MANTIĞI -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const TIME_SLOTS = ["19:00", "20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00"];
+        const DEFAULT_GUARDS = [
+            { id: "guard_1", name: "1. Güvenlikçi - Ahmet Yılmaz", logs: {} },
+            { id: "guard_2", name: "2. Güvenlikçi - Mehmet Kaya", logs: {} },
+            { id: "guard_3", name: "3. Güvenlikçi - Mustafa Demir", logs: {} },
+            { id: "guard_4", name: "4. Güvenlikçi - Ali Çelik", logs: {} }
+        ];
+        const SHARED_STORAGE_KEY = "poskiran_shared_patrol_state_v1";
+
+        let state = {
+            guards: JSON.parse(JSON.stringify(DEFAULT_GUARDS)),
+            soundEnabled: true,
+            targetEmail: "muhasebe@poskirankonfeksiyon.com",
+            mailWebhookUrl: "",
+            lastUpdatedAt: null,
+            lastRecordedText: "Henüz yok"
+        };
+
+        let db = null;
+        let auth = null;
+        let sharedDocRef = null;
+        let isCloudReady = false;
+        let isRecording = false;
+        let toastTimer = null;
+
+        function getCurrentPatrolSlot(dateObj = new Date()) {
+            const hour = dateObj.getHours();
+            const hh = String(hour).padStart(2, "0") + ":00";
+            if (TIME_SLOTS.includes(hh)) return hh;
+            return "19:00";
+        }
+
+        function formatExactTime(dateObj = new Date()) {
+            return dateObj.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        }
+
+        function updateSyncBadge(connected, labelText) {
+            const dot = document.getElementById("sync-dot");
+            const text = document.getElementById("sync-text");
+            if (!dot || !text) return;
+            if (connected) {
+                dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+                text.textContent = labelText || "Canlı Bağlı (Tüm Cihazlar)";
+            } else {
+                dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
+                text.textContent = labelText || "Yerel Mod / Bağlanıyor";
+            }
+        }
+
+        function showToast(msg, isError = false) {
+            const container = document.getElementById("toast-container");
+            const box = document.getElementById("toast-box");
+            const textEl = document.getElementById("toast-message");
+            if (!container || !box || !textEl) return;
+
+            textEl.textContent = msg;
+            box.className = isError
+                ? "rounded-2xl px-4 py-3.5 shadow-xl border flex items-center gap-3 bg-red-950/95 border-red-500/50 text-white"
+                : "rounded-2xl px-4 py-3.5 shadow-xl border flex items-center gap-3 bg-emerald-950/95 border-emerald-500/40 text-white";
+
+            container.classList.remove("opacity-0", "-translate-y-4");
+            container.classList.add("opacity-100", "translate-y-0");
+
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                container.classList.remove("opacity-100", "translate-y-0");
+                container.classList.add("opacity-0", "-translate-y-4");
+            }, 3500);
+        }
+
+        function playThreeSecondAlertSound() {
+            if (!state.soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+
+                for (let i = 0; i < 6; i++) {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(i % 2 === 0 ? 880 : 660, now + i * 0.48);
+
+                    gain.gain.setValueAtTime(0.001, now + i * 0.48);
+                    gain.gain.exponentialRampToValueAtTime(0.24, now + i * 0.48 + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.48 + 0.42);
+
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + i * 0.48);
+                    osc.stop(now + i * 0.48 + 0.44);
+                }
+            } catch (e) {
+                console.warn("Ses çalınamadı:", e);
+            }
+        }
+
+        function triggerThreeSecondRedFlash(guardName, slotLabel) {
+            const overlay = document.getElementById("red-flash-overlay");
+            const nameEl = document.getElementById("flash-guard-name");
+            const slotEl = document.getElementById("flash-slot-label");
+            if (!overlay) return;
+
+            if (nameEl) nameEl.textContent = guardName;
+            if (slotEl) slotEl.textContent = `Devriye Saati: ${slotLabel}`;
+
+            overlay.classList.remove("hidden");
+            overlay.classList.add("red-flash-active");
+
+            return new Promise((resolve) => {
+                setTimeout(() => {
+                    overlay.classList.remove("red-flash-active");
+                    overlay.classList.add("hidden");
+                    resolve();
+                }, 3000);
+            });
+        }
+
+        function saveLocalMirror() {
+            try {
+                localStorage.setItem(SHARED_STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                // Depolama kısıtlaması durumunda yoksay
+            }
+        }
+
+        function loadLocalMirror() {
+            try {
+                const raw = localStorage.getItem(SHARED_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.guards)) {
+                        state = { ...state, ...parsed };
+                    }
+                }
+            } catch (e) {
+                // Hata durumunda varsayılan state korunur
+            }
+        }
+
+        async function persistSharedState() {
+            state.lastUpdatedAt = new Date().toISOString();
+            saveLocalMirror();
+
+            if (isCloudReady && sharedDocRef) {
+                try {
+                    await setDoc(sharedDocRef, {
+                        guards: state.guards,
+                        soundEnabled: state.soundEnabled,
+                        targetEmail: state.targetEmail || "muhasebe@poskirankonfeksiyon.com",
+                        mailWebhookUrl: state.mailWebhookUrl || "",
+                        lastUpdatedAt: state.lastUpdatedAt,
+                        lastRecordedText: state.lastRecordedText || "Henüz yok"
+                    }, { merge: true });
+                } catch (err) {
+                    console.error("Bulut kayıt hatası:", err);
+                }
+            }
+        }
+
+        window.recordPatrolEntry = async function (guardId) {
+            if (isRecording) return;
+            const guard = state.guards.find(g => g.id === guardId);
+            if (!guard) return;
+
+            isRecording = true;
+            renderGuardsGrid();
+
+            const now = new Date();
+            const slot = getCurrentPatrolSlot(now);
+            const exactTime = formatExactTime(now);
+
+            playThreeSecondAlertSound();
+            await triggerThreeSecondRedFlash(guard.name, `${slot} (${exactTime})`);
+
+            if (!guard.logs) guard.logs = {};
+            guard.logs[slot] = exactTime;
+            state.lastRecordedText = `${guard.name} • ${slot} (${exactTime})`;
+
+            await persistSharedState();
+
+            isRecording = false;
+            renderGuardsGrid();
+            updateLastRecordedUI();
+            showToast("TEŞEKKÜRLER KAYIT YAPILDI.");
+        };
+
+        window.toggleSoundSetting = async function () {
+            state.soundEnabled = !state.soundEnabled;
+            updateSoundButtonUI();
+            await persistSharedState();
+        };
+
+        function updateSoundButtonUI() {
+            const label = document.getElementById("sound-label");
+            const icon = document.getElementById("sound-icon");
+            if (label) label.textContent = state.soundEnabled ? "Ses Açık" : "Ses Kapalı";
+            if (icon) icon.setAttribute("data-lucide", state.soundEnabled ? "volume-2" : "volume-x");
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function updateLastRecordedUI() {
+            const el = document.getElementById("last-recorded-info");
+            if (el) el.textContent = `Son Kayıt: ${state.lastRecordedText || "Henüz yok"}`;
+        }
+
+        function renderGuardsGrid() {
+            const container = document.getElementById("guards-action-grid");
+            if (!container) return;
+
+            const currentSlot = getCurrentPatrolSlot(new Date());
+            container.innerHTML = state.guards.map((guard, idx) => {
+                const loggedAt = guard.logs ? guard.logs[currentSlot] : null;
+                const totalDone = guard.logs ? Object.keys(guard.logs).length : 0;
+
+                return `
+                    <button type="button"
+                        onclick="recordPatrolEntry('${guard.id}')"
+                        ${isRecording ? "disabled" : ""}
+                        class="touch-target group relative text-left p-4 sm:p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer flex items-center justify-between gap-3
+                        ${loggedAt
+                            ? "bg-emerald-50/80 border-emerald-500/60 hover:bg-emerald-100/70"
+                            : "bg-[#faf7f2] border-[#e0d6c3] hover:border-orange-500 hover:bg-orange-50/40"}
+                        ${isRecording ? "opacity-60 pointer-events-none" : "active:scale-[0.99] shadow-sm"}">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-base shrink-0
+                                ${loggedAt ? "bg-emerald-600 text-white" : "bg-[#231d16] text-orange-400 group-hover:bg-orange-600 group-hover:text-white transition-colors"}">
+                                ${idx + 1}
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-sm sm:text-base font-extrabold text-[#231d16] truncate">${guard.name}</div>
+                                <div class="text-xs font-medium mt-0.5 ${loggedAt ? "text-emerald-700 font-bold" : "text-[#6d6254]"}">
+                                    ${loggedAt ? `${currentSlot} Kaydı Alındı (${loggedAt})` : `${currentSlot} Devriyesi İçin Dokunun`}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col items-end shrink-0 gap-1">
+                            <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold
+                                ${loggedAt ? "bg-emerald-600 text-white" : "bg-orange-100 text-orange-800"}">
+                                ${loggedAt ? "KAYITLI" : "KAYIT YAP"}
+                            </span>
+                            <span class="text-[10px] font-semibold text-[#7a6f60]">Toplam: ${totalDone}/12</span>
+                        </div>
+                    </button>
+                `;
+            }).join("");
+
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function updateClockLoop() {
+            const now = new Date();
+            const clockEl = document.getElementById("live-clock");
+            const dateEl = document.getElementById("live-date");
+            const badgeEl = document.getElementById("active-slot-badge");
+
+            if (clockEl) clockEl.textContent = now.toLocaleTimeString("tr-TR");
+            if (dateEl) dateEl.textContent = now.toLocaleDateString("tr-TR");
+            if (badgeEl) badgeEl.textContent = `Aktif Saat Dilimi: ${getCurrentPatrolSlot(now)}`;
+        }
+
+        async function initRealtimeSync() {
+            loadLocalMirror();
+            renderGuardsGrid();
+            updateSoundButtonUI();
+            updateLastRecordedUI();
+
+            try {
+                if (typeof __firebase_config !== "undefined" && __firebase_config) {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const appId = typeof __app_id !== "undefined" ? __app_id : "poskiran-devriye-ortak";
+                    const app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+
+                    // Tüm cihazların ve ikinci uygulamanın bağlandığı ortak bulut dokümanı
+                    sharedDocRef = doc(db, "artifacts", appId, "public", "data", "patrol_live_sync", "current_night");
+
+                    onSnapshot(sharedDocRef, (snap) => {
+                        isCloudReady = true;
+                        updateSyncBadge(true, "Canlı Bağlı (Tüm Cihazlar)");
+
+                        if (snap.exists()) {
+                            const data = snap.data();
+                            if (data && Array.isArray(data.guards)) {
+                                state.guards = data.guards;
+                                if (typeof data.soundEnabled === "boolean") state.soundEnabled = data.soundEnabled;
+                                if (data.targetEmail) state.targetEmail = data.targetEmail;
+                                if (typeof data.mailWebhookUrl === "string") state.mailWebhookUrl = data.mailWebhookUrl;
+                                if (data.lastRecordedText) state.lastRecordedText = data.lastRecordedText;
+
+                                saveLocalMirror();
+                                renderGuardsGrid();
+                                updateSoundButtonUI();
+                                updateLastRecordedUI();
+                            }
+                        } else {
+                            // İlk kurulumda ortak dokümanı oluştur
+                            persistSharedState();
+                        }
+                    }, (error) => {
+                        console.error("Snapshot dinleme hatası:", error);
+                        updateSyncBadge(false, "Yerel Senkronizasyon");
+                    });
+                } else {
+                    updateSyncBadge(false, "Yerel Tarayıcı Senkronizasyonu");
+                }
+            } catch (err) {
+                console.error("Bulut başlatma hatası:", err);
+                updateSyncBadge(false, "Yerel Senkronizasyon");
+            }
+
+            // Aynı cihazdaki sekmeler arası anlık eşitleme
+            window.addEventListener("storage", (event) => {
+                if (event.key === SHARED_STORAGE_KEY && event.newValue) {
+                    try {
+                        const updated = JSON.parse(event.newValue);
+                        if (updated && Array.isArray(updated.guards)) {
+                            state = { ...state, ...updated };
+                            renderGuardsGrid();
+                            updateSoundButtonUI();
+                            updateLastRecordedUI();
+                        }
+                    } catch (e) {}
+                }
+            });
+        }
+
+        window.addEventListener("load", () => {
+            updateClockLoop();
+            setInterval(updateClockLoop, 1000);
+            initRealtimeSync();
+        });
+    </script>
+</body>
+</html>
