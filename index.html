@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Poşkıran Konfeksiyon - Güvenlikçi Devriye Giriş Terminali</title>
+    <meta name="theme-color" content="#231d16">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Poskıran Devriye">
+    <title>Poskıran Konfeksiyon - Güvenlikçi Devriye Giriş Terminali</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
@@ -12,6 +17,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PeerJS (Aynı İnternet / Wi-Fi Ağındaki Cihazlar Arası Doğrudan Eşitleme) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <style>
         body {
             font-family: 'Inter', sans-serif;
@@ -71,12 +78,18 @@
                         </span>
                     </div>
                     <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white mt-0.5">
-                        POŞKIRAN KONFEKSİYON
+                        POSKIRAN KONFEKSİYON
                     </h1>
                 </div>
             </div>
 
             <div class="flex items-center gap-2.5 ml-auto sm:ml-0">
+                <!-- Chrome Ana Ekrana Yükle Butonu -->
+                <button type="button" id="pwa-install-btn" onclick="triggerPwaInstall()" class="hidden touch-target px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white text-xs font-extrabold shadow-md flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95">
+                    <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
+                    <span>Uygulamayı Yükle</span>
+                </button>
+
                 <!-- Canlı Bağlantı Durumu -->
                 <div id="sync-status-pill" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold">
                     <span id="sync-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
@@ -98,7 +111,7 @@
         <!-- BİLGİ VE BAĞLANTI KARTI -->
         <section class="bg-white/90 border border-[#e3dac9] rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div class="space-y-1">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                         <i data-lucide="radio" class="w-3.5 h-3.5"></i>
                         Canlı Merkez Senkronizasyonu Aktif
@@ -108,15 +121,8 @@
                     </span>
                 </div>
                 <p class="text-xs sm:text-sm text-[#5c5245] leading-relaxed pt-1">
-                    Güvenlik görevlisi kendi adına dokunduğunda devriye saati kaydedilir ve <strong>Gece Devriyesi Özet ve Takip Paneli</strong> uygulamasına anında aktarılır.
+                    Güvenlik görevlisi kendi adına dokunduğunda devriye saati kaydedilir ve merkez takip sistemine anında aktarılır.
                 </p>
-            </div>
-
-            <div class="flex items-center gap-2 shrink-0">
-                <a href="ozet_takip.html" target="_blank" class="touch-target px-4 py-2.5 rounded-2xl bg-[#231d16] hover:bg-[#382f24] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors flex items-center gap-2">
-                    <i data-lucide="external-link" class="w-4 h-4 text-orange-400"></i>
-                    <span>Özet & Takip Uygulamasını Aç</span>
-                </a>
             </div>
         </section>
 
@@ -176,6 +182,12 @@
         let auth = null;
         let sharedDocRef = null;
         let isCloudReady = false;
+        let isLanPeerReady = false;
+        let lanHostPeer = null;
+        let lanClientConn = null;
+        const lanClientConnections = new Map();
+        const LAN_ROOM_HOST_ID = "poskiran-devriye-merkez-ag-v1";
+        const broadcastChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("poskiran_devriye_lan_sync") : null;
         let isRecording = false;
         let toastTimer = null;
 
@@ -194,12 +206,19 @@
             const dot = document.getElementById("sync-dot");
             const text = document.getElementById("sync-text");
             if (!dot || !text) return;
-            if (connected) {
+            const active = connected || isCloudReady || isLanPeerReady;
+            if (active) {
                 dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
-                text.textContent = labelText || "Canlı Bağlı (Tüm Cihazlar)";
+                if (isCloudReady && isLanPeerReady) {
+                    text.textContent = "Tüm Ağlar & Bulut Eşitlendi";
+                } else if (isLanPeerReady) {
+                    text.textContent = "Wi-Fi & Mobil Veri Bağlı (Canlı)";
+                } else {
+                    text.textContent = labelText || "Canlı Bağlı (Tüm Ağlar)";
+                }
             } else {
                 dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
-                text.textContent = labelText || "Yerel Mod / Bağlanıyor";
+                text.textContent = labelText || "İnternet Eşitlemesi Kuruluyor...";
             }
         }
 
@@ -299,6 +318,14 @@
             state.lastUpdatedAt = new Date().toISOString();
             saveLocalMirror();
 
+            if (broadcastChannel) {
+                try {
+                    broadcastChannel.postMessage({ type: "SYNC_STATE", payload: state });
+                } catch (e) {}
+            }
+
+            broadcastStateOverLanNetwork();
+
             if (isCloudReady && sharedDocRef) {
                 try {
                     await setDoc(sharedDocRef, {
@@ -315,31 +342,248 @@
             }
         }
 
-        window.recordPatrolEntry = async function (guardId) {
+        function applyIncomingRemoteState(incoming) {
+            if (!incoming || !Array.isArray(incoming.guards)) return;
+            const incomingTime = incoming.lastUpdatedAt ? Date.parse(incoming.lastUpdatedAt) : 0;
+            const currentTime = state.lastUpdatedAt ? Date.parse(state.lastUpdatedAt) : 0;
+            if (incomingTime && currentTime && incomingTime < currentTime) return;
+
+            state.guards = incoming.guards;
+            if (typeof incoming.soundEnabled === "boolean") state.soundEnabled = incoming.soundEnabled;
+            if (incoming.lastRecordedText) state.lastRecordedText = incoming.lastRecordedText;
+            if (incoming.lastUpdatedAt) state.lastUpdatedAt = incoming.lastUpdatedAt;
+
+            saveLocalMirror();
+            renderGuardsGrid();
+            updateSoundButtonUI();
+            updateLastRecordedUI();
+        }
+
+        function broadcastStateOverLanNetwork() {
+            const packet = { type: "SYNC_STATE", payload: state };
+            if (lanClientConn && lanClientConn.open) {
+                try { lanClientConn.send(packet); } catch (e) {}
+            }
+            lanClientConnections.forEach((conn) => {
+                if (conn && conn.open) {
+                    try { conn.send(packet); } catch (e) {}
+                }
+            });
+        }
+
+        function initLocalNetworkSync() {
+            if (broadcastChannel) {
+                broadcastChannel.onmessage = (event) => {
+                    if (event.data && event.data.type === "SYNC_STATE") {
+                        applyIncomingRemoteState(event.data.payload);
+                    }
+                };
+            }
+
+            if (typeof window.Peer === "undefined") return;
+
+            const peerIceConfig = {
+                debug: 0,
+                config: {
+                    iceServers: [
+                        { urls: "stun:stun.l.google.com:19302" },
+                        { urls: "stun:stun1.l.google.com:19302" },
+                        { urls: "stun:stun2.l.google.com:19302" },
+                        { urls: "stun:global.stun.twilio.com:3478" }
+                    ]
+                }
+            };
+
+            const connectAsClient = () => {
+                try {
+                    const clientPeer = new window.Peer(peerIceConfig);
+                    clientPeer.on("open", () => {
+                        const conn = clientPeer.connect(LAN_ROOM_HOST_ID, { reliable: true });
+                        lanClientConn = conn;
+                        conn.on("open", () => {
+                            isLanPeerReady = true;
+                            updateSyncBadge(true);
+                            conn.send({ type: "REQUEST_OR_PUSH", payload: state });
+                        });
+                        conn.on("data", (msg) => {
+                            if (msg && msg.type === "SYNC_STATE") {
+                                applyIncomingRemoteState(msg.payload);
+                            }
+                        });
+                        conn.on("close", () => {
+                            isLanPeerReady = false;
+                            updateSyncBadge(isCloudReady);
+                            setTimeout(initLocalNetworkSync, 3500);
+                        });
+                        conn.on("error", () => {
+                            isLanPeerReady = false;
+                            updateSyncBadge(isCloudReady);
+                            setTimeout(initLocalNetworkSync, 5000);
+                        });
+                    });
+                } catch (e) {}
+            };
+
+            try {
+                const hostCandidate = new window.Peer(LAN_ROOM_HOST_ID, peerIceConfig);
+                hostCandidate.on("open", () => {
+                    lanHostPeer = hostCandidate;
+                    isLanPeerReady = true;
+                    updateSyncBadge(true);
+
+                    hostCandidate.on("connection", (conn) => {
+                        lanClientConnections.set(conn.peer, conn);
+                        conn.on("open", () => {
+                            conn.send({ type: "SYNC_STATE", payload: state });
+                        });
+                        conn.on("data", (msg) => {
+                            if (msg && (msg.type === "SYNC_STATE" || msg.type === "REQUEST_OR_PUSH")) {
+                                applyIncomingRemoteState(msg.payload);
+                                lanClientConnections.forEach((otherConn, peerId) => {
+                                    if (peerId !== conn.peer && otherConn.open) {
+                                        otherConn.send({ type: "SYNC_STATE", payload: state });
+                                    }
+                                });
+                                conn.send({ type: "SYNC_STATE", payload: state });
+                            }
+                        });
+                        conn.on("close", () => {
+                            lanClientConnections.delete(conn.peer);
+                        });
+                    });
+                });
+
+                hostCandidate.on("error", (err) => {
+                    if (err && err.type === "unavailable-id") {
+                        connectAsClient();
+                    }
+                });
+            } catch (e) {
+                connectAsClient();
+            }
+
+            window.addEventListener("online", () => {
+                persistSharedState();
+                if (!isLanPeerReady) initLocalNetworkSync();
+            });
+        }
+
+        const GUARD_BUTTON_THEMES = [
+            "from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 border-blue-400/40",
+            "from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 border-amber-300/40",
+            "from-purple-600 to-fuchsia-700 hover:from-purple-700 hover:to-fuchsia-800 border-purple-400/40",
+            "from-cyan-600 to-teal-700 hover:from-cyan-700 hover:to-teal-800 border-cyan-400/40",
+            "from-rose-600 to-pink-700 hover:from-rose-700 hover:to-pink-800 border-rose-400/40",
+            "from-emerald-600 to-green-700 hover:from-emerald-700 hover:to-green-800 border-emerald-400/40"
+        ];
+
+        function updateClockLoop() {
+            const now = new Date();
+            const clockEl = document.getElementById("live-clock");
+            const dateEl = document.getElementById("live-date");
+            const slotBadgeEl = document.getElementById("active-slot-badge");
+
+            if (clockEl) clockEl.textContent = formatExactTime(now);
+            if (dateEl) dateEl.textContent = now.toLocaleDateString("tr-TR");
+            if (slotBadgeEl) slotBadgeEl.textContent = `Aktif Saat Dilimi: ${getCurrentPatrolSlot(now)}`;
+
+            if (Array.isArray(state.guards) && state.guards.some((g) => g.lastRecordedTimestamp && (Date.now() - g.lastRecordedTimestamp) < 3600000)) {
+                renderGuardsGrid();
+            }
+        }
+
+        function updateSoundButtonUI() {
+            const labelEl = document.getElementById("sound-label");
+            const iconEl = document.getElementById("sound-icon");
+            if (labelEl) labelEl.textContent = state.soundEnabled ? "Ses Açık" : "Ses Kapalı";
+            if (iconEl) iconEl.setAttribute("data-lucide", state.soundEnabled ? "volume-2" : "volume-x");
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function updateLastRecordedUI() {
+            const infoEl = document.getElementById("last-recorded-info");
+            if (infoEl) infoEl.textContent = `Son Kayıt: ${state.lastRecordedText || "Henüz yok"}`;
+        }
+
+        function renderGuardsGrid() {
+            const grid = document.getElementById("guards-action-grid");
+            if (!grid) return;
+
+            const nowMs = Date.now();
+            const ONE_HOUR_MS = 60 * 60 * 1000;
+            const currentSlot = getCurrentPatrolSlot(new Date());
+
+            grid.innerHTML = (state.guards || []).map((guard, idx) => {
+                const theme = GUARD_BUTTON_THEMES[idx % GUARD_BUTTON_THEMES.length];
+                const slotTime = guard.logs && guard.logs[currentSlot];
+                const elapsedMs = guard.lastRecordedTimestamp ? (nowMs - guard.lastRecordedTimestamp) : ONE_HOUR_MS;
+                const isCooldownActive = elapsedMs < ONE_HOUR_MS;
+                const remainingMs = Math.max(0, ONE_HOUR_MS - elapsedMs);
+                const remMins = Math.floor(remainingMs / 60000);
+                const remSecs = Math.floor((remainingMs % 60000) / 1000);
+                const remainingFormatted = `${String(remMins).padStart(2, "0")}:${String(remSecs).padStart(2, "0")}`;
+
+                const statusBadge = isCooldownActive
+                    ? `<span class="px-2.5 py-1 rounded-full bg-black/40 text-amber-200 text-[11px] font-bold">Kilitli • ${remainingFormatted}</span>`
+                    : (slotTime
+                        ? `<span class="px-2.5 py-1 rounded-full bg-black/30 text-emerald-200 text-[11px] font-bold">Kaydedildi: ${slotTime}</span>`
+                        : `<span class="px-2.5 py-1 rounded-full bg-white/20 text-white text-[11px] font-bold">${currentSlot} Kaydı Bekliyor</span>`);
+
+                const buttonStyle = isCooldownActive
+                    ? "from-stone-600 to-stone-700 border-stone-400/30 opacity-75 cursor-not-allowed"
+                    : `${theme} hover:shadow-lg active:scale-[0.98] cursor-pointer`;
+
+                const subText = isCooldownActive
+                    ? `1 saatlik bekleme süresi aktif (${remainingFormatted} sonra açılır)`
+                    : "Devriye imzası atmak için dokunun";
+
+                return `<button type="button" ${isCooldownActive ? "disabled" : ""} onclick="recordPatrolForGuard('${guard.id}')" class="touch-target w-full text-left p-5 rounded-3xl bg-gradient-to-br ${buttonStyle} text-white border shadow-md transition-all flex flex-col justify-between gap-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-black text-base">${idx + 1}</span>
+                        ${statusBadge}
+                    </div>
+                    <div>
+                        <div class="text-base sm:text-lg font-extrabold tracking-tight leading-snug">${guard.name}</div>
+                        <div class="text-xs text-white/85 mt-0.5 font-medium">${subText}</div>
+                    </div>
+                </button>`;
+            }).join("");
+
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        window.recordPatrolForGuard = async function (guardId) {
             if (isRecording) return;
-            const guard = state.guards.find(g => g.id === guardId);
+            const guard = (state.guards || []).find((g) => g.id === guardId);
             if (!guard) return;
 
+            const ONE_HOUR_MS = 60 * 60 * 1000;
+            if (guard.lastRecordedTimestamp && (Date.now() - guard.lastRecordedTimestamp) < ONE_HOUR_MS) {
+                const remainingMins = Math.ceil((ONE_HOUR_MS - (Date.now() - guard.lastRecordedTimestamp)) / 60000);
+                showToast(`Bu kayıt zaten alındı. ${remainingMins} dakika sonra tekrar basabilirsiniz.`, true);
+                return;
+            }
+
             isRecording = true;
-            renderGuardsGrid();
+            try {
+                const now = new Date();
+                const slot = getCurrentPatrolSlot(now);
+                const exactTime = formatExactTime(now);
 
-            const now = new Date();
-            const slot = getCurrentPatrolSlot(now);
-            const exactTime = formatExactTime(now);
+                if (!guard.logs) guard.logs = {};
+                guard.logs[slot] = exactTime;
+                guard.lastRecordedTimestamp = now.getTime();
+                state.lastRecordedText = `${guard.name} (${slot} → ${exactTime})`;
 
-            playThreeSecondAlertSound();
-            await triggerThreeSecondRedFlash(guard.name, `${slot} (${exactTime})`);
-
-            if (!guard.logs) guard.logs = {};
-            guard.logs[slot] = exactTime;
-            state.lastRecordedText = `${guard.name} • ${slot} (${exactTime})`;
-
-            await persistSharedState();
-
-            isRecording = false;
-            renderGuardsGrid();
-            updateLastRecordedUI();
-            showToast("TEŞEKKÜRLER KAYIT YAPILDI.");
+                renderGuardsGrid();
+                updateLastRecordedUI();
+                playThreeSecondAlertSound();
+                await persistSharedState();
+                await triggerThreeSecondRedFlash(guard.name, `${slot} (${exactTime})`);
+                showToast("TEŞEKKÜRLER KAYIT YAPILDI.");
+            } finally {
+                isRecording = false;
+            }
         };
 
         window.toggleSoundSetting = async function () {
@@ -348,88 +592,20 @@
             await persistSharedState();
         };
 
-        function updateSoundButtonUI() {
-            const label = document.getElementById("sound-label");
-            const icon = document.getElementById("sound-icon");
-            if (label) label.textContent = state.soundEnabled ? "Ses Açık" : "Ses Kapalı";
-            if (icon) icon.setAttribute("data-lucide", state.soundEnabled ? "volume-2" : "volume-x");
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        function updateLastRecordedUI() {
-            const el = document.getElementById("last-recorded-info");
-            if (el) el.textContent = `Son Kayıt: ${state.lastRecordedText || "Henüz yok"}`;
-        }
-
-        function renderGuardsGrid() {
-            const container = document.getElementById("guards-action-grid");
-            if (!container) return;
-
-            const currentSlot = getCurrentPatrolSlot(new Date());
-            container.innerHTML = state.guards.map((guard, idx) => {
-                const loggedAt = guard.logs ? guard.logs[currentSlot] : null;
-                const totalDone = guard.logs ? Object.keys(guard.logs).length : 0;
-
-                return `
-                    <button type="button"
-                        onclick="recordPatrolEntry('${guard.id}')"
-                        ${isRecording ? "disabled" : ""}
-                        class="touch-target group relative text-left p-4 sm:p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer flex items-center justify-between gap-3
-                        ${loggedAt
-                            ? "bg-emerald-50/80 border-emerald-500/60 hover:bg-emerald-100/70"
-                            : "bg-[#faf7f2] border-[#e0d6c3] hover:border-orange-500 hover:bg-orange-50/40"}
-                        ${isRecording ? "opacity-60 pointer-events-none" : "active:scale-[0.99] shadow-sm"}">
-                        <div class="flex items-center gap-3.5 min-w-0">
-                            <div class="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-base shrink-0
-                                ${loggedAt ? "bg-emerald-600 text-white" : "bg-[#231d16] text-orange-400 group-hover:bg-orange-600 group-hover:text-white transition-colors"}">
-                                ${idx + 1}
-                            </div>
-                            <div class="min-w-0">
-                                <div class="text-sm sm:text-base font-extrabold text-[#231d16] truncate">${guard.name}</div>
-                                <div class="text-xs font-medium mt-0.5 ${loggedAt ? "text-emerald-700 font-bold" : "text-[#6d6254]"}">
-                                    ${loggedAt ? `${currentSlot} Kaydı Alındı (${loggedAt})` : `${currentSlot} Devriyesi İçin Dokunun`}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="flex flex-col items-end shrink-0 gap-1">
-                            <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold
-                                ${loggedAt ? "bg-emerald-600 text-white" : "bg-orange-100 text-orange-800"}">
-                                ${loggedAt ? "KAYITLI" : "KAYIT YAP"}
-                            </span>
-                            <span class="text-[10px] font-semibold text-[#7a6f60]">Toplam: ${totalDone}/12</span>
-                        </div>
-                    </button>
-                `;
-            }).join("");
-
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        function updateClockLoop() {
-            const now = new Date();
-            const clockEl = document.getElementById("live-clock");
-            const dateEl = document.getElementById("live-date");
-            const badgeEl = document.getElementById("active-slot-badge");
-
-            if (clockEl) clockEl.textContent = now.toLocaleTimeString("tr-TR");
-            if (dateEl) dateEl.textContent = now.toLocaleDateString("tr-TR");
-            if (badgeEl) badgeEl.textContent = `Aktif Saat Dilimi: ${getCurrentPatrolSlot(now)}`;
-        }
-
         async function initRealtimeSync() {
             loadLocalMirror();
             renderGuardsGrid();
             updateSoundButtonUI();
             updateLastRecordedUI();
+            initLocalNetworkSync();
 
             try {
                 if (typeof __firebase_config !== "undefined" && __firebase_config) {
                     const firebaseConfig = JSON.parse(__firebase_config);
-                    const appId = typeof __app_id !== "undefined" ? __app_id : "poskiran-devriye-ortak";
                     const app = initializeApp(firebaseConfig);
                     auth = getAuth(app);
                     db = getFirestore(app);
+                    const appId = typeof __app_id !== "undefined" ? __app_id : "default-app-id";
 
                     if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
                         await signInWithCustomToken(auth, __initial_auth_token);
@@ -437,64 +613,168 @@
                         await signInAnonymously(auth);
                     }
 
-                    // Tüm cihazların ve ikinci uygulamanın bağlandığı ortak bulut dokümanı
-                    sharedDocRef = doc(db, "artifacts", appId, "public", "data", "patrol_live_sync", "current_night");
-
+                    sharedDocRef = doc(db, "artifacts", appId, "public", "data", "poskiran_patrol", "shared_state");
                     onSnapshot(sharedDocRef, (snap) => {
                         isCloudReady = true;
-                        updateSyncBadge(true, "Canlı Bağlı (Tüm Cihazlar)");
-
+                        updateSyncBadge(true);
                         if (snap.exists()) {
-                            const data = snap.data();
-                            if (data && Array.isArray(data.guards)) {
-                                state.guards = data.guards;
-                                if (typeof data.soundEnabled === "boolean") state.soundEnabled = data.soundEnabled;
-                                if (data.targetEmail) state.targetEmail = data.targetEmail;
-                                if (typeof data.mailWebhookUrl === "string") state.mailWebhookUrl = data.mailWebhookUrl;
-                                if (data.lastRecordedText) state.lastRecordedText = data.lastRecordedText;
-
-                                saveLocalMirror();
-                                renderGuardsGrid();
-                                updateSoundButtonUI();
-                                updateLastRecordedUI();
-                            }
+                            applyIncomingRemoteState(snap.data());
                         } else {
-                            // İlk kurulumda ortak dokümanı oluştur
                             persistSharedState();
                         }
-                    }, (error) => {
-                        console.error("Snapshot dinleme hatası:", error);
-                        updateSyncBadge(false, "Yerel Senkronizasyon");
+                    }, () => {
+                        updateSyncBadge(isLanPeerReady);
                     });
-                } else {
-                    updateSyncBadge(false, "Yerel Tarayıcı Senkronizasyonu");
                 }
             } catch (err) {
-                console.error("Bulut başlatma hatası:", err);
-                updateSyncBadge(false, "Yerel Senkronizasyon");
+                console.warn("Bulut bağlantısı başlatılamadı, ağ eşitlemesi devrede:", err);
             }
-
-            // Aynı cihazdaki sekmeler arası anlık eşitleme
-            window.addEventListener("storage", (event) => {
-                if (event.key === SHARED_STORAGE_KEY && event.newValue) {
-                    try {
-                        const updated = JSON.parse(event.newValue);
-                        if (updated && Array.isArray(updated.guards)) {
-                            state = { ...state, ...updated };
-                            renderGuardsGrid();
-                            updateSoundButtonUI();
-                            updateLastRecordedUI();
-                        }
-                    } catch (e) {}
-                }
-            });
         }
 
         window.addEventListener("load", () => {
             updateClockLoop();
             setInterval(updateClockLoop, 1000);
             initRealtimeSync();
+            setupPwaInstallSupport({
+                name: "Poskıran Konfeksiyon - Devriye Giriş",
+                shortName: "Devriye Giriş",
+                themeColor: "#231d16",
+                bgColor: "#f3efe6",
+                accentColor: "#ea580c",
+                badgeText: "GİRİŞ"
+            });
         });
+
+        // CHROME ANA EKRANA YÜKLEME (PWA MANIFEST + SERVICE WORKER + INSTALL PROMPT)
+        let deferredInstallPrompt = null;
+
+        function createPwaIconDataUrl(accentColor, badgeText) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext("2d");
+
+            ctx.fillStyle = "#231d16";
+            ctx.beginPath();
+            ctx.roundRect(0, 0, 512, 512, 96);
+            ctx.fill();
+
+            ctx.fillStyle = accentColor;
+            ctx.beginPath();
+            ctx.roundRect(44, 44, 424, 424, 72);
+            ctx.fill();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "900 132px Inter, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("PK", 256, 225);
+
+            ctx.font = "800 46px Inter, Arial, sans-serif";
+            ctx.fillText(badgeText, 256, 355);
+
+            return canvas.toDataURL("image/png");
+        }
+
+        function setupPwaInstallSupport({ name, shortName, themeColor, bgColor, accentColor, badgeText }) {
+            try {
+                const iconPng = createPwaIconDataUrl(accentColor, badgeText);
+
+                let appleIcon = document.querySelector("link[rel='apple-touch-icon']");
+                if (!appleIcon) {
+                    appleIcon = document.createElement("link");
+                    appleIcon.rel = "apple-touch-icon";
+                    document.head.appendChild(appleIcon);
+                }
+                appleIcon.href = iconPng;
+
+                const manifestObj = {
+                    name,
+                    short_name: shortName,
+                    start_url: window.location.href,
+                    scope: "./",
+                    display: "standalone",
+                    orientation: "portrait",
+                    background_color: bgColor,
+                    theme_color: themeColor,
+                    icons: [
+                        { src: iconPng, sizes: "192x192", type: "image/png", purpose: "any maskable" },
+                        { src: iconPng, sizes: "512x512", type: "image/png", purpose: "any maskable" }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.createElement("link");
+                manifestLink.rel = "manifest";
+                manifestLink.href = manifestUrl;
+                document.head.appendChild(manifestLink);
+
+                if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
+                    const swCode = `
+                        const CACHE_NAME = 'poskiran-giris-pwa-v1';
+                        self.addEventListener('install', (e) => {
+                            self.skipWaiting();
+                        });
+                        self.addEventListener('activate', (e) => {
+                            e.waitUntil(self.clients.claim());
+                        });
+                        self.addEventListener('fetch', (e) => {
+                            if (e.request.method !== 'GET') return;
+                            e.respondWith(
+                                fetch(e.request).then((res) => {
+                                    const copy = res.clone();
+                                    caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy)).catch(() => {});
+                                    return res;
+                                }).catch(() => caches.match(e.request))
+                            );
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: "application/javascript" });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                }
+
+                const installBtn = document.getElementById("pwa-install-btn");
+                const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+                window.addEventListener("beforeinstallprompt", (e) => {
+                    e.preventDefault();
+                    deferredInstallPrompt = e;
+                    if (installBtn && !isStandalone) {
+                        installBtn.classList.remove("hidden");
+                    }
+                });
+
+                window.addEventListener("appinstalled", () => {
+                    deferredInstallPrompt = null;
+                    if (installBtn) installBtn.classList.add("hidden");
+                    showToast("Uygulama cihazınızın ana ekranına başarıyla yüklendi.");
+                });
+
+                if (!isStandalone && installBtn) {
+                    setTimeout(() => {
+                        installBtn.classList.remove("hidden");
+                    }, 1500);
+                }
+            } catch (err) {
+                console.warn("PWA kurulum hazırlığı:", err);
+            }
+        }
+
+        window.triggerPwaInstall = async function () {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const choice = await deferredInstallPrompt.userChoice;
+                if (choice && choice.outcome === "accepted") {
+                    deferredInstallPrompt = null;
+                    const btn = document.getElementById("pwa-install-btn");
+                    if (btn) btn.classList.add("hidden");
+                }
+                return;
+            }
+            showToast("Chrome sağ üst menüsünden (⋮) 'Ana ekrana ekle' veya 'Uygulamayı yükle' seçeneğine dokunun.");
+        };
     </script>
 </body>
 </html>
